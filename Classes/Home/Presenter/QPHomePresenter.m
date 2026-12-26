@@ -212,6 +212,7 @@
         } else {
             [adapter.dataSource removeObjectAtIndex:indexPath.row];
         }
+        [_view updateEmptyState];
         return YES;
     }
     return NO;

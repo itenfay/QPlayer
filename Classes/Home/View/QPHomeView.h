@@ -27,5 +27,6 @@ typedef void(^HomeReloadDataBlock)(void);
 
 - (void)buildView;
 - (void)reloadData:(HomeReloadDataBlock)block;
+- (void)updateEmptyState;
 
 @end

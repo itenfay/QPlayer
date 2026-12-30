@@ -98,7 +98,7 @@
     model.m_content = url;
     [self updateModel:model atIndexPath:indexPath];
     
-    [_dropListView.presenter updateValue:url atIndex:indexPath.row];
+    [_dropListView.presenter updateValue:url forChannel:model.m_title];
     [_dropListView refreshUI];
 }
 

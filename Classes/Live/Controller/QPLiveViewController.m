@@ -223,13 +223,15 @@
     }];
     
     @QPWeakify(self);
+    __weak QPDropListView *weakDropListView = dropListView;
     [dropListView onSelectRow:^(NSInteger selectedRow, NSString *title, NSString *content) {
         @QPStrongify(self);
-        NSString *urlString = [content copy];
         strong_self.playButton.enabled = YES;
-        strong_self.titleView.text = urlString;
+        strong_self.titleView.text = content;
         QPLivePresenter *presenter = (QPLivePresenter *)strong_self.presenter;
-        [presenter.playbackContext playVideoWithTitle:title urlString:urlString playerType:QPPlayerUseIJKPlayer() ? QPPlayerTypeIJKPlayer : QPPlayerTypeZFPlayer];
+        [presenter openChannelWithTitle:title urlString:content didOpenWebsite:^{
+            [weakDropListView removeFromSuperview];
+        }];
     }];
     
     [dropListView onCloseAction:^{
@@ -239,21 +241,8 @@
 
 - (NSString *)titleMatchingWithUrl:(NSString *)url
 {
-    QPDropListViewPresenter *pt = QPDropListViewPresenter.alloc.init;
-    NSString *filePath = [pt customTVFilePath];
-    QPLog(@"filePath=%@", filePath);
-    
-    NSMutableArray *list = [NSMutableArray arrayWithContentsOfFile:filePath];
-    for (NSDictionary *dict in list) {
-        for (NSString *key in dict) {
-            NSString *value = dict[key];
-            if ([value isEqualToString:url]) {
-                return key;
-            }
-        }
-    }
-    
-    return url;
+    QPDropListViewPresenter *presenter = [[QPDropListViewPresenter alloc] init];
+    return [presenter titleForSourceURL:url];
 }
 
 @end

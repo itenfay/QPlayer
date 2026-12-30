@@ -31,10 +31,10 @@ FOUNDATION_EXPORT NSString *const kDropListDataFile;
 @property (nonatomic, copy) DropListViewOnSelectRowHandler onSelectRowHandler;
 
 - (NSString *)customBundlePath;
-- (NSString *)customTVFilePath;
+- (NSString *)titleForSourceURL:(NSString *)url;
 
 - (void)loadData;
 
-- (void)updateValue:(NSString *)value atIndex:(NSInteger)index;
+- (void)updateValue:(NSString *)value forChannel:(NSString *)title;
 
 @end

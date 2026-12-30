@@ -28,70 +28,104 @@ NSString *const kDropListDataFile = @"DropListViewData.dat";
     return bundlePath;
 }
 
-- (NSString *)customTVFilePath
+- (NSURL *)documentsURL
 {
-    NSFileManager *fileManager = NSFileManager.defaultManager;
-    NSString *docPath = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES)[0];
-    NSString *filePath = [docPath stringByAppendingPathComponent:kDropListDataFile];
-    if (![fileManager fileExistsAtPath:filePath]) {
-        /// 沙箱根目录下文件无写入权限
-        NSString *srcPath = [NSBundle.mainBundle pathForResource:kDropListDataFile ofType:nil];
-        [self writeData:srcPath toFile:filePath];
-    }
-    return filePath;
+    return [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
 }
 
-- (BOOL)writeData:(NSString *)srcPath toFile:(NSString *)filePath
+- (NSURL *)channelOverridesURL
 {
-    NSMutableArray *tvList = [NSMutableArray arrayWithContentsOfFile:srcPath];
-    BOOL ret = NO;
-    if (@available(macOS 10.13, iOS 11.0, watchOS 4.0, tvOS 11.0, *)) {
-        NSError *error = nil;
-        ret = [tvList writeToURL:[NSURL fileURLWithPath:filePath] error:&error];
-        if (error) {
-            QPLog(@"[writeToURL] error=%zi, %@", error.code, error.localizedDescription);
-        }
-    } else {
-        ret = [tvList writeToFile:filePath atomically:YES];
-        if (!ret) {
-            QPLog(@"[writeToFile] ret=%d", ret);
-        }
-    }
-    return ret;
+    return [self.documentsURL URLByAppendingPathComponent:@"LiveChannelOverrides.plist"];
 }
 
-- (void)updateValue:(NSString *)value atIndex:(NSInteger)index
+- (NSArray<NSDictionary<NSString *, NSString *> *> *)bundledChannelsWithFileName:(NSString *)fileName
 {
-    NSString *filePath = [self customTVFilePath];
-    QPLog(@"filePath=%@", filePath);
-    
-    /// 设置访问权限
-    //NSFileManager *fileManager = NSFileManager.defaultManager;
-    //NSDictionary *attributes = @{NSFilePosixPermissions : @(666)};
-    //NSError *permissionsError = nil;
-    //[fileManager setAttributes:attributes ofItemAtPath:filePath error:&permissionsError];
-    //if (permissionsError) {
-    //    QPLog(@"[setAttributes] error=%zi, %@", permissionsError.code, permissionsError.localizedDescription);
-    //}
-    
-    NSMutableArray *tvList = [NSMutableArray arrayWithContentsOfFile:filePath];
-    if (index >= 0 && index < tvList.count) {
-        NSMutableDictionary *dict = ((NSDictionary *)tvList[index]).mutableCopy;
-        [dict setValue:value forKey:dict.allKeys.firstObject];
-        [tvList replaceObjectAtIndex:index withObject:dict];
-        BOOL ret = NO;
-        if (@available(macOS 10.13, iOS 11.0, watchOS 4.0, tvOS 11.0, *)) {
-            NSError *error = nil;
-            ret = [tvList writeToURL:[NSURL fileURLWithPath:filePath] error:&error];
-            if (error) {
-                QPLog(@"[writeToURL] error=%zi, %@", error.code, error.localizedDescription);
-            }
-        } else {
-            ret = [tvList writeToFile:filePath atomically:YES];
-            if (!ret) {
-                QPLog(@"[writeToFile] ret=%d", ret);
-            }
+    NSURL *url = [NSBundle.mainBundle URLForResource:fileName withExtension:nil];
+    return url ? [NSArray arrayWithContentsOfURL:url error:nil] : nil;
+}
+
+- (NSDictionary<NSString *, NSString *> *)channelOverrides
+{
+    NSURL *overridesURL = self.channelOverridesURL;
+    NSDictionary<NSString *, NSString *> *savedOverrides = [NSDictionary dictionaryWithContentsOfURL:overridesURL error:nil];
+    if (savedOverrides) {
+        return savedOverrides;
+    }
+
+    NSURL *legacyURL = [self.documentsURL URLByAppendingPathComponent:kDropListDataFile];
+    NSArray *savedChannels = [NSArray arrayWithContentsOfURL:legacyURL error:nil];
+    if (savedChannels.count == 0) {
+        return @{};
+    }
+
+    // Older versions copied the whole default list into Documents before applying user edits.
+    NSArray<NSDictionary<NSString *, NSString *> *> *legacyDefaults = [self bundledChannelsWithFileName:@"LegacyDropListViewData.dat"];
+    if (legacyDefaults.count == 0) {
+        return @{};
+    }
+    NSMutableDictionary<NSString *, NSString *> *legacySources = [NSMutableDictionary dictionaryWithCapacity:legacyDefaults.count];
+    for (NSDictionary<NSString *, NSString *> *channel in legacyDefaults) {
+        [legacySources addEntriesFromDictionary:channel];
+    }
+
+    NSMutableDictionary<NSString *, NSString *> *overrides = [NSMutableDictionary dictionary];
+    for (id entry in savedChannels) {
+        if (![entry isKindOfClass:NSDictionary.class] || [entry count] != 1) {
+            continue;
         }
+        NSDictionary *channel = entry;
+        id title = channel.allKeys.firstObject;
+        id url = channel[title];
+        if ([title isKindOfClass:NSString.class] && [url isKindOfClass:NSString.class] &&
+            [url length] > 0 && ![url isEqualToString:legacySources[title]]) {
+            overrides[title] = url;
+        }
+    }
+    if (![overrides writeToURL:overridesURL atomically:YES]) {
+        QPLog(@"Unable to migrate live channel overrides");
+    }
+    return overrides;
+}
+
+- (NSArray<NSDictionary<NSString *, NSString *> *> *)channelList
+{
+    NSArray<NSDictionary<NSString *, NSString *> *> *defaults = [self bundledChannelsWithFileName:kDropListDataFile];
+    NSMutableDictionary<NSString *, NSString *> *overrides = [self channelOverrides].mutableCopy;
+    NSMutableArray<NSDictionary<NSString *, NSString *> *> *channels = [NSMutableArray arrayWithCapacity:defaults.count + overrides.count];
+    for (NSDictionary<NSString *, NSString *> *channel in defaults) {
+        NSString *title = channel.allKeys.firstObject;
+        NSString *customURL = overrides[title];
+        [channels addObject:customURL ? @{title: customURL} : channel];
+        [overrides removeObjectForKey:title];
+    }
+
+    // Keep user-edited channels even when they are no longer bundled.
+    for (NSString *title in [overrides.allKeys sortedArrayUsingSelector:@selector(localizedStandardCompare:)]) {
+        [channels addObject:@{title: overrides[title]}];
+    }
+    return channels;
+}
+
+- (NSString *)titleForSourceURL:(NSString *)url
+{
+    for (NSDictionary<NSString *, NSString *> *channel in [self channelList]) {
+        NSString *title = channel.allKeys.firstObject;
+        if ([channel[title] isEqualToString:url]) {
+            return title;
+        }
+    }
+    return url;
+}
+
+- (void)updateValue:(NSString *)value forChannel:(NSString *)title
+{
+    if (title.length == 0 || value.length == 0) {
+        return;
+    }
+    NSMutableDictionary<NSString *, NSString *> *overrides = [self channelOverrides].mutableCopy;
+    overrides[title] = value;
+    if (![overrides writeToURL:self.channelOverridesURL atomically:YES]) {
+        QPLog(@"Unable to save live channel override for %@", title);
     }
 }
 
@@ -109,19 +143,7 @@ NSString *const kDropListDataFile = @"DropListViewData.dat";
 {
     [[self dropListView].adapter.dataSource removeAllObjects];
     
-    NSString *filePath = [self customTVFilePath];
-    QPLog(@"filePath=%@", filePath);
-    
-    NSArray *tvList;
-    if (@available(macOS 10.13, iOS 11.0, watchOS 4.0, tvOS 11.0, *)) {
-        tvList = [NSArray arrayWithContentsOfURL:[NSURL fileURLWithPath:filePath] error:nil];
-    } else {
-        tvList = [NSArray arrayWithContentsOfFile:filePath];
-    }
-    NSEnumerator *enumerator = [tvList objectEnumerator];
-    id obj;
-    while ((obj = [enumerator nextObject]) != nil) {
-        NSDictionary *dict = (NSDictionary *)obj;
+    for (NSDictionary<NSString *, NSString *> *dict in [self channelList]) {
         QPDropListModel *model = [[QPDropListModel alloc] init];
         model.m_title = dict.allKeys.firstObject;
         model.m_content = dict.allValues.firstObject;

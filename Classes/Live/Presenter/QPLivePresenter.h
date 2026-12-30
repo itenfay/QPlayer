@@ -10,4 +10,6 @@
 
 @interface QPLivePresenter : QPWebPresenter
 
+- (void)openChannelWithTitle:(NSString *)title urlString:(NSString *)urlString didOpenWebsite:(void (^)(void))didOpenWebsite;
+
 @end

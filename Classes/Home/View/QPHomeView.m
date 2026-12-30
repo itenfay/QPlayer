@@ -49,6 +49,9 @@
     if (@available(iOS 15.0, *)) {
         self.tableView.sectionHeaderTopPadding = 0;
     }
+    if (@available(iOS 26.0, *)) {
+        self.tableView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentAlways;
+    }
     [self.tableView autoresizing];
     [self addSubview:self.tableView];
 }
@@ -130,9 +133,12 @@
 - (UITableView *)tableView
 {
     if (!_tableView) {
-        CGFloat tW   = QPScreenWidth;
-        CGFloat tH   = self.height - QPTabBarHeight;
-        CGRect frame = CGRectMake(0, 0, tW, tH);
+        CGRect frame;
+        if (@available(iOS 26.0, *)) {
+            frame = self.bounds;
+        } else {
+            frame = CGRectMake(0, 0, QPScreenWidth, self.height - QPTabBarHeight);
+        }
         _tableView   = [[UITableView alloc] initWithFrame:frame style:UITableViewStylePlain];
     }
     return _tableView;

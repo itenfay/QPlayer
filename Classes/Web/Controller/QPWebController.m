@@ -47,6 +47,20 @@
     [self enableInteractivePopGesture:NO];
 }
 
+- (void)viewDidLayoutSubviews
+{
+    [super viewDidLayoutSubviews];
+    if (@available(iOS 26.0, *)) {
+        if (self.tabBarController && !self.hasPushed) {
+            CGRect contentFrame = self.view.safeAreaLayoutGuide.layoutFrame;
+            CGFloat toolbarHeight = self.webToolBar.height;
+            CGFloat webHeight = MAX(0.f, CGRectGetHeight(contentFrame) - toolbarHeight);
+            self.webView.frame = CGRectMake(CGRectGetMinX(contentFrame), CGRectGetMinY(contentFrame), CGRectGetWidth(contentFrame), webHeight);
+            self.webToolBar.frame = CGRectMake(CGRectGetMinX(contentFrame), CGRectGetMaxY(self.webView.frame), CGRectGetWidth(contentFrame), toolbarHeight);
+        }
+    }
+}
+
 - (void)viewWillDisappear:(BOOL)animated
 {
     [super viewWillDisappear:animated];
@@ -255,7 +269,8 @@
 
 - (BOOL)hasPushed
 {
-    return self.hidesBottomBarWhenPushed || self.navigationController.viewControllers.count > 1;
+    UIViewController *rootViewController = self.navigationController.viewControllers.firstObject;
+    return self.hidesBottomBarWhenPushed || (rootViewController && rootViewController != self);
 }
 
 - (void)addWebView {
@@ -462,14 +477,10 @@
     if (!_webToolBar) {
         CGFloat tbHeight = 48.f;
         CGFloat y = self.view.height - tbHeight;
-        y -= self.hasPushed ? QPStatusBarAndNavigationBarHeight : (QPStatusBarAndNavigationBarHeight + QPTabBarHeight);
+        BOOL hasPushed = self.hasPushed;
+        y -= hasPushed ? QPStatusBarAndNavigationBarHeight : (QPStatusBarAndNavigationBarHeight + QPTabBarHeight);
         CGRect tbFrame = CGRectMake(0, y, QPScreenWidth, tbHeight);
-        BOOL needSettings = YES;
-        Class cls = NSClassFromString(@"QPPlayerController");
-        if (cls && cls == self.class) {
-            needSettings = NO;
-        }
-        _webToolBar = [[QPWebCustomToolBarView alloc] initWithFrame:tbFrame cornerRadius:0 needSettings:needSettings];
+        _webToolBar = [[QPWebCustomToolBarView alloc] initWithFrame:tbFrame cornerRadius:0 needSettings:hasPushed];
     }
     return _webToolBar;
 }

@@ -27,9 +27,12 @@
 - (UITableView *)tableView
 {
     if (!_tableView) {
-        CGFloat tabW = QPScreenWidth;
-        CGFloat tabH = self.view.height - QPTabBarHeight;
-        CGRect frame = CGRectMake(0, 0, tabW, tabH);
+        CGRect frame;
+        if (@available(iOS 26.0, *)) {
+            frame = self.view.bounds;
+        } else {
+            frame = CGRectMake(0, 0, QPScreenWidth, self.view.height - QPTabBarHeight);
+        }
         _tableView   = [[UITableView alloc] initWithFrame:frame style:UITableViewStyleGrouped];
         _tableView.separatorStyle = UITableViewCellSeparatorStyleSingleLine;
     }
@@ -95,7 +98,11 @@
     self.tableView.estimatedRowHeight = 50.f;
     self.tableView.estimatedSectionHeaderHeight = 30.f;
     self.tableView.estimatedSectionFooterHeight = 50.f;
-    self.tableView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    if (@available(iOS 26.0, *)) {
+        self.tableView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentAlways;
+    } else {
+        self.tableView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    }
     self.tableView.contentInset = UIEdgeInsetsMake(10, 0, 10, 0);
     [self.tableView autoresizing];
     [self.view addSubview:self.tableView];

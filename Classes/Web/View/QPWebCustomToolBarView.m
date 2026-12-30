@@ -45,9 +45,6 @@
 - (void)buildSubviews:(SEL)selector
 {
     NSUInteger count = self.items.count;
-    CGFloat space = 10.f;
-    CGFloat btnH = 40.f;
-    CGFloat btnW = (QPScreenWidth - (count + 1) * space) / count;
     
     UIImageView *imageBgView = [[UIImageView alloc] initWithFrame:self.bounds];
     imageBgView.backgroundColor = [UIColor clearColor];
@@ -56,17 +53,14 @@
     [self addSubview:imageBgView];
     for (NSUInteger i = 0; i < count; i++) {
         UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
-        button.frame = CGRectMake((i+1)*space+i*btnW, (CGRectGetHeight(self.bounds) - btnH)/2, btnW, btnH);
         button.tag = 100 + i;
         button.showsTouchWhenHighlighted = YES;
         [button addTarget:self action:selector forControlEvents:UIControlEventTouchUpInside];
         [imageBgView addSubview:button];
-        if (i == self.items.count - 1 && self.needSettings) {
+        if (i == count - 1 && self.needSettings) {
             UILabel *settingLabel = [[UILabel alloc] init];
             settingLabel.width = 24.f;
             settingLabel.height = 24.;
-            settingLabel.x = (btnW - settingLabel.width) / 2;
-            settingLabel.y = (btnH - settingLabel.height) / 2;
             settingLabel.tag = 1000 + i;
             [button addSubview:settingLabel];
         }
@@ -75,6 +69,27 @@
     [imageBgView autoresizing];
     
     [self updateAppearance:NO];
+}
+
+- (void)layoutSubviews
+{
+    [super layoutSubviews];
+    UIView *backgroundView = [self viewWithTag:99];
+    backgroundView.frame = self.bounds;
+    NSUInteger count = self.items.count;
+    CGFloat spacing = 10.f;
+    CGFloat buttonHeight = 40.f;
+    CGFloat buttonWidth = MAX(0.f, (CGRectGetWidth(self.bounds) - (count + 1) * spacing) / count);
+
+    for (NSUInteger index = 0; index < count; index++) {
+        UIButton *button = [backgroundView viewWithTag:100 + index];
+        CGFloat x = spacing + index * (spacing + buttonWidth);
+        button.frame = CGRectMake(x, (CGRectGetHeight(self.bounds) - buttonHeight) / 2, buttonWidth, buttonHeight);
+        if (index == count - 1 && self.needSettings) {
+            UILabel *settingLabel = [button viewWithTag:1000 + index];
+            settingLabel.center = CGPointMake(buttonWidth / 2, buttonHeight / 2);
+        }
+    }
 }
 
 - (void)updateAppearance:(BOOL)isDark {

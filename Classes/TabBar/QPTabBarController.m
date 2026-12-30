@@ -76,35 +76,41 @@
 
 - (void)setup
 {
-    UIImage *htbItemImage = QPImageNamed(@"tabbar_item_home_00");
-    UIImage *htbItemSelectedImage = self.tf_originalImage(QPImageNamed(@"tabbar_item_home_01"));
-    
     QPHomeViewController *homeVC = [[QPHomeViewController alloc] init];
-    homeVC.tabBarItem = [[UITabBarItem alloc] initWithTitle:@"本地资源"
-                                                      image:htbItemImage
-                                              selectedImage:htbItemSelectedImage];
+    homeVC.tabBarItem = [self tabItemWithTitle:@"本地资源" imageName:@"tabbar_item_home_00" selectedImageName:@"tabbar_item_home_01"
+                                  symbolName:@"house" selectedSymbolName:@"house.fill"];
     BaseNavigationController *hnc = [self supplyNavigationController:homeVC];
-    
-    UIImage *stbItemImage = QPImageNamed(@"tabbar_item_browser_00");
-    UIImage *stbItemSelectedImage = self.tf_originalImage(QPImageNamed(@"tabbar_item_browser_01"));
-    
+
     QPSearchViewController *searchVC = [[QPSearchViewController alloc] init];
-    searchVC.tabBarItem = [[UITabBarItem alloc] initWithTitle:@"打开网址"
-                                                        image:stbItemImage
-                                                selectedImage:stbItemSelectedImage];
+    searchVC.tabBarItem = [self tabItemWithTitle:@"打开网址" imageName:@"tabbar_item_browser_00" selectedImageName:@"tabbar_item_browser_01"
+                                    symbolName:@"globe" selectedSymbolName:@"globe"];
     BaseNavigationController *snc = [self supplyNavigationController:searchVC];
-    
-    UIImage *settbItemImage = QPImageNamed(@"tabbar_item_setting_00");
-    UIImage *settbItemSelectedImage = self.tf_originalImage(QPImageNamed(@"tabbar_item_setting_01"));
-    
+
     QPSettingsViewController *settingsVC = [[QPSettingsViewController alloc] init];
-    settingsVC.tabBarItem = [[UITabBarItem alloc] initWithTitle:@"设置"
-                                                          image:settbItemImage
-                                                  selectedImage:settbItemSelectedImage];
+    settingsVC.tabBarItem = [self tabItemWithTitle:@"设置" imageName:@"tabbar_item_setting_00" selectedImageName:@"tabbar_item_setting_01"
+                                       symbolName:@"gearshape" selectedSymbolName:@"gearshape.fill"];
     BaseNavigationController *setnc = [self supplyNavigationController:settingsVC];
-    
+
     self.viewControllers = @[hnc, snc, setnc];
     self.selectedIndex   = 0;
+}
+
+- (UITabBarItem *)tabItemWithTitle:(NSString *)title
+                         imageName:(NSString *)imageName
+                 selectedImageName:(NSString *)selectedImageName
+                        symbolName:(NSString *)symbolName
+                selectedSymbolName:(NSString *)selectedSymbolName
+{
+    UIImage *image;
+    UIImage *selectedImage;
+    if (@available(iOS 26.0, *)) {
+        image = [[UIImage systemImageNamed:symbolName] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+        selectedImage = [[UIImage systemImageNamed:selectedSymbolName] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    } else {
+        image = QPImageNamed(imageName);
+        selectedImage = self.tf_originalImage(QPImageNamed(selectedImageName));
+    }
+    return [[UITabBarItem alloc] initWithTitle:title image:image selectedImage:selectedImage];
 }
 
 - (BaseNavigationController *)supplyNavigationController:(UIViewController *)viewController
@@ -155,6 +161,12 @@
 
 - (void)updateThemeStyle
 {
+    BOOL followsSystemTheme = [QPExtractValue(kThemeStyleOnOff) boolValue];
+    if (@available(iOS 26.0, *)) {
+        self.tabBar.overrideUserInterfaceStyle = followsSystemTheme ? UIUserInterfaceStyleUnspecified : UIUserInterfaceStyleLight;
+        return;
+    }
+
     [self adaptTabBarAppearance:_isDarkMode];
     
     UIColor *normalColor = _isDarkMode ? QPColorFromRGB(200, 200, 200) : [UIColor grayColor];
@@ -171,8 +183,7 @@
     UIFont *font = [UIFont boldSystemFontOfSize:13.f];
     UITabBarItem *tabBarItem = [UITabBarItem appearance];
     
-    BOOL bValue = [QPExtractValue(kThemeStyleOnOff) boolValue];
-    if (bValue) {
+    if (followsSystemTheme) {
         if (@available(iOS 10.0, *)) {
             self.tabBar.unselectedItemTintColor = normalColor;
             self.tabBar.tintColor = selectedColor;

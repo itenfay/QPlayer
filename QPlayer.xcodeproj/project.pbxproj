@@ -96,7 +96,6 @@
 		7904DED929AF540E0030A748 /* QPFileModelPresenter.m in Sources */ = {isa = PBXBuildFile; fileRef = 7904DED829AF540E0030A748 /* QPFileModelPresenter.m */; };
 		790F5D9629A45F6100B59422 /* BaseCollectionViewCell.m in Sources */ = {isa = PBXBuildFile; fileRef = 790F5D9529A45F6100B59422 /* BaseCollectionViewCell.m */; };
 		792784F229E7A056002C8936 /* DropListViewData.dat in Resources */ = {isa = PBXBuildFile; fileRef = 792784F129E7A056002C8936 /* DropListViewData.dat */; };
-		987841D531A74746B1E96801 /* LegacyDropListViewData.dat in Resources */ = {isa = PBXBuildFile; fileRef = 987841D531A74746B1E96802 /* LegacyDropListViewData.dat */; };
 		793BAB7229B0556B000EF92B /* QPAboutMeListViewAdapter.m in Sources */ = {isa = PBXBuildFile; fileRef = 793BAB7129B0556B000EF92B /* QPAboutMeListViewAdapter.m */; };
 		793BAB7829B0563B000EF92B /* QPAboutMePresenter.m in Sources */ = {isa = PBXBuildFile; fileRef = 793BAB7729B0563B000EF92B /* QPAboutMePresenter.m */; };
 		793BAB7B29B056BD000EF92B /* QPAboutModel.m in Sources */ = {isa = PBXBuildFile; fileRef = 793BAB7A29B056BD000EF92B /* QPAboutModel.m */; };
@@ -141,6 +140,7 @@
 		965E09EC1F04A85F009BBBD9 /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 965E09EA1F04A85F009BBBD9 /* Main.storyboard */; };
 		965E09EE1F04A85F009BBBD9 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 965E09ED1F04A85F009BBBD9 /* Assets.xcassets */; };
 		965E09F11F04A85F009BBBD9 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 965E09EF1F04A85F009BBBD9 /* LaunchScreen.storyboard */; };
+		987841D531A74746B1E96801 /* LegacyDropListViewData.dat in Resources */ = {isa = PBXBuildFile; fileRef = 987841D531A74746B1E96802 /* LegacyDropListViewData.dat */; };
 		A4F7ACC66F0F0200934BADE0 /* libPods-QPlayer.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 60680FC631705B531937CD6E /* libPods-QPlayer.a */; };
 /* End PBXBuildFile section */
 
@@ -314,7 +314,6 @@
 		790F5D9429A45F6100B59422 /* BaseCollectionViewCell.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = BaseCollectionViewCell.h; sourceTree = "<group>"; };
 		790F5D9529A45F6100B59422 /* BaseCollectionViewCell.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = BaseCollectionViewCell.m; sourceTree = "<group>"; };
 		792784F129E7A056002C8936 /* DropListViewData.dat */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xml; path = DropListViewData.dat; sourceTree = "<group>"; };
-		987841D531A74746B1E96802 /* LegacyDropListViewData.dat */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xml; path = LegacyDropListViewData.dat; sourceTree = "<group>"; };
 		793BAB7029B0556B000EF92B /* QPAboutMeListViewAdapter.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = QPAboutMeListViewAdapter.h; sourceTree = "<group>"; };
 		793BAB7129B0556B000EF92B /* QPAboutMeListViewAdapter.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = QPAboutMeListViewAdapter.m; sourceTree = "<group>"; };
 		793BAB7629B0563B000EF92B /* QPAboutMePresenter.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = QPAboutMePresenter.h; sourceTree = "<group>"; };
@@ -397,6 +396,7 @@
 		965E09F01F04A85F009BBBD9 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		965E09F21F04A85F009BBBD9 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		965E0A141F04A896009BBBD9 /* AppPrefix.pch */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AppPrefix.pch; sourceTree = "<group>"; };
+		987841D531A74746B1E96802 /* LegacyDropListViewData.dat */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xml; path = LegacyDropListViewData.dat; sourceTree = "<group>"; };
 		ED8B739E8D60BF7E60F33C9C /* Pods-QPlayer.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-QPlayer.release.xcconfig"; path = "Pods/Target Support Files/Pods-QPlayer/Pods-QPlayer.release.xcconfig"; sourceTree = "<group>"; };
 		EE34F78BEFFD28555D564773 /* Pods-QPlayer.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-QPlayer.debug.xcconfig"; path = "Pods/Target Support Files/Pods-QPlayer/Pods-QPlayer.debug.xcconfig"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -1715,7 +1715,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.video";
 				IPHONEOS_DEPLOYMENT_TARGET = 11.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 3.10.5;
+				MARKETING_VERSION = 3.11.2;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",
@@ -1755,7 +1755,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.video";
 				IPHONEOS_DEPLOYMENT_TARGET = 11.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 3.10.5;
+				MARKETING_VERSION = 3.11.2;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",

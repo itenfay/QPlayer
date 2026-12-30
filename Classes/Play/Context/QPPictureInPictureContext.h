@@ -8,7 +8,7 @@
 
 #import "BaseContext.h"
 
-@class BasePresenter, QPPlayerModel;
+@class BasePresenter, QPPlayerModel, QPPlayerPresenter;
 
 @interface QPPictureInPictureContext : BaseContext
 @property (nonatomic, weak) BasePresenter *presenter;
@@ -24,6 +24,7 @@
 - (void)check;
 - (void)startPictureInPicture;
 - (void)stopPictureInPicture;
+- (void)playerScreenDidCloseForPresenter:(QPPlayerPresenter *)presenter;
 
 - (void)reset;
 

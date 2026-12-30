@@ -31,6 +31,10 @@
 /// The cover url for a video.
 @property (nonatomic, copy) NSString *coverUrl;
 
+/// Request context for HTTP playback of a video found in the web view.
+@property (nonatomic, copy) NSString *webUserAgent;
+@property (nonatomic, copy) NSString *webReferer;
+
 /// The time to seek for a video.
 @property (nonatomic, assign) NSTimeInterval seekToTime;
 

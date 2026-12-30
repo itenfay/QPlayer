@@ -24,7 +24,7 @@
         NSString *url = urls[i];
         QPWebVideoListModel *model = [[QPWebVideoListModel alloc] init];
         model.m_title = [NSString stringWithFormat:@"视频%d", i + 1];
-        model.m_content = [url stringByReplacingOccurrencesOfString:@"\\" withString:@""];
+        model.m_content = url;
         model.sortName = [NSString stringWithFormat:@"%d", i];
         [[self videoListView].adapter.dataSource addObject:model];
     }

@@ -12,8 +12,15 @@
 #import "QPWebVideoListView.h"
 
 @interface QPWebPlaybackContext ()
-
+@property (nonatomic, weak) QPWebVideoListView *videoListView;
 @end
+
+static NSURL *QPWebHTTPURL(NSString *value)
+{
+    NSURL *url = [NSURL URLWithString:value];
+    NSString *scheme = url.scheme.lowercaseString;
+    return url.host.length && ([scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"]) ? url : nil;
+}
 
 @implementation QPWebPlaybackContext
 
@@ -60,61 +67,59 @@
 
 - (void)queryVideoUrlByCustomJavaScript
 {
+    [self.videoListView removeFromSuperview];
+    WKWebView *webView = self.adapter.webView;
+    NSURL *pageURL = webView.URL;
+    NSString *title = webView.title;
     NSString *jsPath = [NSBundle.mainBundle pathForResource:@"jsquery_video_srcy" ofType:@"js"];
-    NSData *jsData = [NSData dataWithContentsOfFile:jsPath];
-    NSString *jsString = [NSString.alloc initWithData:jsData encoding:NSUTF8StringEncoding];
-    //QPLog(@"jsString=%@", jsString);
+    NSString *jsString = jsPath ? [NSString stringWithContentsOfFile:jsPath encoding:NSUTF8StringEncoding error:NULL] : nil;
+    if (jsString.length == 0) {
+        return;
+    }
     @QPWeakify(self);
-    [self.adapter.webView evaluateJavaScript:jsString completionHandler:^(id _Nullable response, NSError * _Nullable error) {
+    [webView evaluateJavaScript:jsString completionHandler:^(id _Nullable response, NSError * _Nullable error) {
         if (error) {
             QPLog(@"jsString error=%zi, %@.", error.code, error.localizedDescription);
+            return;
         }
-        if ([weak_self handleJSResp:response]) {
-            QPLog(@"jsString ok.");
+        if ([pageURL isEqual:weak_self.adapter.webView.URL] && [response isKindOfClass:NSDictionary.class]) {
+            [weak_self handleVideoSources:response forPage:pageURL title:title];
         }
     }];
 }
 
-- (NSArray *)filterResponseData:(NSArray *)response {
-    NSPredicate *predicate = [NSPredicate predicateWithBlock:^BOOL(id obj, NSDictionary *bindings) {
-        if (![obj isKindOfClass:NSString.class]) {
-            return NO;
-        }
-        NSString *url = (NSString *)obj;
-        // 检查是否以 .html 结尾
-        BOOL endsWithHtml = [url.lowercaseString hasSuffix:@".html"];
-        // 检查是否包含 = 符号
-        BOOL containsEqual = [url.lowercaseString containsString:@"="];
-        
-        // 返回既不以 .html 结尾 也不包含 = 的 URL
-        return !endsWithHtml && !containsEqual;
-    }];
-    return [response filteredArrayUsingPredicate:predicate];
-}
-
-- (BOOL)handleJSResp:(id)response
+- (void)handleVideoSources:(NSDictionary *)response forPage:(NSURL *)pageURL title:(NSString *)title
 {
-    if(![response isEqual:[NSNull null]] && response != nil) {
-        if (![response isKindOfClass:NSArray.class]) {
-            return NO;
-        }
-        NSArray *tempArr = (NSArray *)response;
-        // 获取视频地址
-        NSArray *videoUrls = [self filterResponseData: tempArr];
-        QPLog(@"tempArr: %@, videoUrls: %@", tempArr, videoUrls);
-        [self showWebVideoListView:videoUrls];
-        return YES;
+    NSArray *sources = response[@"urls"];
+    if (![sources isKindOfClass:NSArray.class]) {
+        return;
     }
-    return NO;
+    NSMutableArray<NSString *> *urls = [NSMutableArray array];
+    for (id source in sources) {
+        if ([source isKindOfClass:NSString.class] && QPWebHTTPURL(source)) {
+            [urls addObject:source];
+        }
+    }
+    NSString *userAgent = response[@"userAgent"];
+    if (![userAgent isKindOfClass:NSString.class] ||
+        [userAgent rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location != NSNotFound) {
+        userAgent = nil;
+    }
+    [self showWebVideoListView:urls forPage:pageURL title:title userAgent:userAgent];
 }
 
-- (void)showWebVideoListView:(NSArray *)urls
+- (void)showWebVideoListView:(NSArray<NSString *> *)urls
+                    forPage:(NSURL *)pageURL
+                      title:(NSString *)pageTitle
+                  userAgent:(NSString *)userAgent
 {
     if (urls.count == 0) {
         return;
     }
+    [self.videoListView removeFromSuperview];
     UINib *nib = [UINib nibWithNibName:NSStringFromClass([QPWebVideoListView class]) bundle:nil];
     QPWebVideoListView *webVideoListView = [nib instantiateWithOwner:nil options:nil].firstObject;
+    self.videoListView = webVideoListView;
     webVideoListView.left   = 43.f;
     webVideoListView.height = 320.f;
     webVideoListView.top    = (self.adapter.webView.height - webVideoListView.height) / 2.0;
@@ -136,9 +141,7 @@
     
     @QPWeakify(self);
     [webVideoListView onSelectRow:^(NSInteger selectedRow, NSString *title, NSString *content) {
-        @QPStrongify(self);
-        NSString *videoUrl = [content copy];
-        [strong_self attemptToPlayVideo:videoUrl];
+        [weak_self attemptToPlayVideo:content fromPage:pageURL title:pageTitle userAgent:userAgent];
     }];
     
     [webVideoListView onCloseAction:^{}];
@@ -224,19 +227,39 @@
 //}
 
 - (void)attemptToPlayVideo:(NSString *)url
+                 fromPage:(NSURL *)pageURL
+                    title:(NSString *)title
+                userAgent:(NSString *)userAgent
 {
-    [QPHudUtils showActivityMessageInView:@"影片加载中..."];
-    NSString *title = self.adapter.webView.title;
-    QPLog(@"videoTitle=%@", title);
-    QPLog(@"videoUrl=%@", url);
-    if (url && url.length > 0 && [url hasPrefix:@"http"]) {
-        [self playVideoWithTitle:title urlString:url playerType:QPPlayerUseIJKPlayer() ? QPPlayerTypeIJKPlayer : _playerType];
-    } else {
-        [self delayToScheduleTask:1.0 completion:^{
-            [QPHudUtils hideHUD];
-        }];
+    NSURL *mediaURL = QPWebHTTPURL(url);
+    if (!mediaURL) {
         [QPHudUtils showWarnMessage:@"未获取到播放地址，不能播放！"];
+        return;
     }
+    QPPlayerType playerType = QPPlayerUseIJKPlayer() ? QPPlayerTypeIJKPlayer : self.playerType;
+    if (playerType != QPPlayerTypeIJKPlayer) {
+        [self playVideoWithTitle:title urlString:url playerType:playerType];
+        return;
+    }
+
+    QPPlayerModel *model = [[QPPlayerModel alloc] init];
+    model.videoTitle = title;
+    model.videoUrl = url;
+    model.isIJKPlayerPlayback = YES;
+    model.webUserAgent = userAgent;
+    NSString *pageScheme = pageURL.scheme.lowercaseString;
+    if (pageURL.host.length &&
+        ([pageScheme isEqualToString:@"http"] ||
+         ([pageScheme isEqualToString:@"https"] && [mediaURL.scheme.lowercaseString isEqualToString:@"https"]))) {
+        NSURLComponents *origin = [[NSURLComponents alloc] init];
+        origin.scheme = pageScheme;
+        origin.host = pageURL.host;
+        origin.port = pageURL.port;
+        origin.path = @"/";
+        model.webReferer = origin.string;
+    }
+    QPPlaybackContext *context = [[QPPlaybackContext alloc] init];
+    [context playVideoWithModel:model];
 }
 
 - (void)playVideoWithTitle:(NSString *)title urlString:(NSString *)urlString

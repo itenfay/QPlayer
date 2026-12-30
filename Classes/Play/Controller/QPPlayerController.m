@@ -161,15 +161,6 @@
     QPAppDelegate.allowOrentitaionRotation = YES;
 }
 
-- (void)viewDidAppear:(BOOL)animated
-{
-    [super viewDidAppear:animated];
-    QPPlayerPresenter *pt = (QPPlayerPresenter *)self.presenter;
-    if (![pt.player.currentPlayerManager isPlaying]) {
-        [pt.player.currentPlayerManager play];
-    }
-}
-
 - (void)viewWillDisappear:(BOOL)animated
 {
     [super viewWillDisappear:animated];
@@ -182,7 +173,7 @@
     QPPlayerPresenter *pt = (QPPlayerPresenter *)self.presenter;
     if ([self isMovingFromParentViewController]) {
         QPPlayerSavePlaying(NO);
-        [pt.player stopCurrentPlayingView];
+        [QPAppDelegate.pipContext playerScreenDidCloseForPresenter:pt];
     }
     if (_showNext) {
         _showNext = NO;

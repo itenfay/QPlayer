@@ -16,6 +16,7 @@
 @property (nonatomic, assign) BOOL isPlaying;
 @property (nonatomic, strong) AVPlayerLayer *playerLayer;
 @property (nonatomic, strong) UIView *playerLayerContainerView;
+@property (nonatomic, assign) BOOL automaticallyPlays;
 @end
 
 @implementation EasyPlayer
@@ -25,11 +26,16 @@
 }
 
 - (instancetype)initWithURL:(NSURL *)aURL {
+    return [self initWithURL:aURL automaticallyPlays:YES];
+}
+
+- (instancetype)initWithURL:(NSURL *)aURL automaticallyPlays:(BOOL)automaticallyPlays {
     self = [super init];
     if (self) {
         // 播放地址
         self.playerItemURL = aURL;
         self.isPlaying = NO;
+        self.automaticallyPlays = automaticallyPlays;
         [self configurePlayer];
     }
     return self;
@@ -59,9 +65,7 @@
 }
 
 - (void)seekToTime:(Float64)seconds completionHandler:(void (^)(BOOL finished))completionHandler {
-    if (!self.player) return;
-    CMTimeScale cmtScale = self.player.currentItem.asset.duration.timescale;
-    CMTime time = CMTimeMakeWithSeconds(seconds, cmtScale);
+    CMTime time = CMTimeMakeWithSeconds(seconds, 600);
     [self.player seekToTime:time completionHandler:completionHandler];
     //[self.player seekToTime:time toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:completionHandler];
 }
@@ -72,7 +76,7 @@
     
     self.playerLayerContainerView = [[UIView alloc] init];
     self.playerLayerContainerView.frame = frame;
-    [view addSubview:self.playerLayerContainerView];
+    [view insertSubview:self.playerLayerContainerView atIndex:0];
     [self.playerLayerContainerView.layer addSublayer:self.playerLayer];
     self.playerLayer.frame = self.playerLayerContainerView.bounds;
 }
@@ -80,6 +84,13 @@
 - (void)hidePlayerFrame:(BOOL)hidden {
     if (!self.playerLayerContainerView) return;
     self.playerLayerContainerView.hidden = hidden;
+}
+
+- (void)removePlayerFrame {
+    [self.playerLayer removeFromSuperlayer];
+    [self.playerLayerContainerView removeFromSuperview];
+    self.playerLayer = nil;
+    self.playerLayerContainerView = nil;
 }
 
 - (NSString *)formatMediaTime:(float)seconds {
@@ -94,7 +105,7 @@
 
 - (void)_addObservers {
     // 监控状态属性，注意AVPlayer也有一个status属性，通过监控它的status也可以获得播放状态
-    [self.player.currentItem addObserver:self forKeyPath:@"status" options:NSKeyValueObservingOptionOld|NSKeyValueObservingOptionNew context:nil];
+    [self.player.currentItem addObserver:self forKeyPath:@"status" options:NSKeyValueObservingOptionInitial|NSKeyValueObservingOptionNew context:nil];
     
     // 监控缓冲加载情况属性
     [self.player.currentItem addObserver:self forKeyPath:@"loadedTimeRanges" options:NSKeyValueObservingOptionOld|NSKeyValueObservingOptionNew context:nil];
@@ -140,33 +151,24 @@
     AVPlayerItem *playerItem = object;
     if ([keyPath isEqualToString:@"status"]) {
         AVPlayerItemStatus status = [change[@"new"] integerValue];
-        switch (status) {
-            case AVPlayerItemStatusReadyToPlay: {
-                // 开始播放
-                [self play];
-                // 代理回调，开始初始化状态
-                if (self.delegate && [self.delegate respondsToSelector:@selector(playerReadyToPlay:)]) {
-                    [self.delegate playerReadyToPlay:self];
-                }
+        __weak typeof(self) weakSelf = self;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            EasyPlayer *player = weakSelf;
+            if (status != playerItem.status || player.player.currentItem != playerItem) {
+                return;
             }
-                break;
-            case AVPlayerItemStatusFailed: {
-                // 加载失败
-                if (self.delegate && [self.delegate respondsToSelector:@selector(player:didFailWithError:)]) {
-                    [self.delegate player:self didFailWithError:playerItem.error];
+            if (status == AVPlayerItemStatusReadyToPlay) {
+                if (player.automaticallyPlays) {
+                    [player play];
                 }
-            }
-                break;
-            case AVPlayerItemStatusUnknown: {
-                // 未知资源
-                if (self.delegate && [self.delegate respondsToSelector:@selector(player:didFailWithError:)]) {
-                    [self.delegate player:self didFailWithError:playerItem.error];
+                if ([player.delegate respondsToSelector:@selector(playerReadyToPlay:)]) {
+                    [player.delegate playerReadyToPlay:player];
                 }
+            } else if (status == AVPlayerItemStatusFailed &&
+                       [player.delegate respondsToSelector:@selector(player:didFailWithError:)]) {
+                [player.delegate player:player didFailWithError:playerItem.error];
             }
-                break;
-            default:
-                break;
-        }
+        });
     } else if([keyPath isEqualToString:@"loadedTimeRanges"]){
         NSArray *array = playerItem.loadedTimeRanges;
         // 本次缓冲时间范围

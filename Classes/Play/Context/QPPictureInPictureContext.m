@@ -13,12 +13,20 @@
 #import "QPPlaybackContext.h"
 #import "EasyPlayer.h"
 
+#import <ZFPlayer/ZFKVOController.h>
+
+static char QPPictureInPicturePossibleContext;
+static const NSTimeInterval QPPictureInPictureStartTimeout = 15.0;
+
 @interface QPPictureInPictureContext () <AVPictureInPictureControllerDelegate, EasyPlayerDelegate>
 @property (nonatomic, strong) QPPlayerModel *playerModel;
 @property (nonatomic, strong) AVPictureInPictureController *pipVC;
-@property (nonatomic, strong) EasyPlayer *player;
-@property (nonatomic, assign) BOOL pipRealStarting;
-@property (nonatomic, assign) NSInteger seekCount;
+@property (nonatomic, strong) ZFKVOController *possibilityObserver;
+@property (nonatomic, strong) ZFPlayerController *inlinePlayer;
+@property (nonatomic, strong) EasyPlayer *fallbackPlayer;
+@property (nonatomic, strong) NSObject *startRequest;
+@property (nonatomic, assign) BOOL startSubmitted;
+@property (nonatomic, assign) BOOL pausedInlineForHandoff;
 @end
 
 @implementation QPPictureInPictureContext
@@ -27,7 +35,6 @@
 
 - (void)configPlayerModel:(QPPlayerModel *)model
 {
-    // The model confirms to the `NSCopying` protocol.
     self.playerModel = [[QPPlayerModel alloc] init];
     self.playerModel.isLocalVideo = model.isLocalVideo;
     self.playerModel.isZFPlayerPlayback = model.isZFPlayerPlayback;
@@ -36,37 +43,36 @@
     self.playerModel.videoTitle = model.videoTitle;
     self.playerModel.videoUrl = model.videoUrl;
     self.playerModel.coverUrl = model.coverUrl;
+    self.playerModel.webUserAgent = model.webUserAgent;
+    self.playerModel.webReferer = model.webReferer;
     self.playerModel.seekToTime = model.seekToTime;
 }
 
-#pragma mark - 画中画(PictureInPicture)
+#pragma mark - Picture in Picture
 
 - (BOOL)isPictureInPictureValid
 {
-    return self.pipVC != nil;
+    return self.pipVC != nil || self.startRequest != nil;
 }
 
 - (BOOL)isPictureInPicturePossible
 {
-    return [self.pipVC isPictureInPicturePossible];
+    return self.pipVC.isPictureInPicturePossible;
 }
 
 - (BOOL)isPictureInPictureActive
 {
-    return [self.pipVC isPictureInPictureActive];
+    return self.pipVC.isPictureInPictureActive;
 }
 
 - (BOOL)isPictureInPictureSuspended
 {
-    return [self.pipVC isPictureInPictureSuspended];
+    return self.pipVC.isPictureInPictureSuspended;
 }
-
-#pragma mark - Check
 
 - (void)check
 {
-    //if (self.player && !self.pipVC) {
-    if (self.player) {
+    if ([self isPictureInPictureValid]) {
         [self reset];
     }
 }
@@ -77,271 +83,320 @@
         [QPHudUtils showInfoMessage:@"请在设置中开启小窗播放！"];
         return;
     }
-    // 设备是否支持画中画
     if (![AVPictureInPictureController isPictureInPictureSupported]) {
         [QPHudUtils showInfoMessage:@"当前设备不支持小窗播放！"];
         return;
     }
-    
-    if (!self.presenter || self.pipVC) { return; }
-    if (self.pipRealStarting) { return; }
-    
-    if (!QPActiveAudioSession(YES)) {
-        [QPHudUtils showErrorMessage:@"AudioSession出错啦~，小窗播放失败"];
+    if (!self.presenter || [self isPictureInPictureValid]) {
+        return;
     }
-    
-    // self.playerModel.isZFPlayerPlayback or others.
-    if (self.playerModel.isIJKPlayerPlayback ||
-        self.playerModel.isMediaPlayerPlayback ||
-        self.playerModel.isZFPlayerPlayback) {
-        //self.retryCountToPlay = 3;
-        [self instantiateAVPlayer];
+
+    QPPlayerPresenter *presenter = (QPPlayerPresenter *)self.presenter;
+    ZFPlayerController *inlinePlayer = presenter.player;
+    if (inlinePlayer.orientationObserver.isFullScreen) {
+        [QPHudUtils showErrorMessage:@"全屏不能小窗播放啦！"];
+        return;
+    }
+
+    id<ZFPlayerMediaPlayback> manager = inlinePlayer.currentPlayerManager;
+    if (!manager.assetURL || !inlinePlayer.containerView.window) {
+        [QPHudUtils showWarnMessage:@"视频尚未准备好，请稍后再试"];
+        return;
+    }
+
+    self.inlinePlayer = inlinePlayer;
+    NSObject *request = [[NSObject alloc] init];
+    self.startRequest = request;
+    @QPWeakify(self);
+    QP_After_Dispatch(QPPictureInPictureStartTimeout, ^{
+        if (weak_self.startRequest == request) {
+            [weak_self failToStart:@"小窗播放准备超时，请重试"];
+        }
+    });
+
+    if ([manager isKindOfClass:ZFAVPlayerManager.class]) {
+        ZFAVPlayerManager *avManager = (ZFAVPlayerManager *)manager;
+        [self preparePictureInPictureWithLayer:avManager.avPlayerLayer];
     } else {
-        // To other user interface, release zfplayer.
-        //QPPlayerPresenter *pt = (QPPlayerPresenter *)self.presenter;
-        //ZFAVPlayerManager *manager = (ZFAVPlayerManager *)pt.player.currentPlayerManager;
-        //self.playerModel.seekToTime = manager.currentTime;
-        //AVPlayerLayer *avPlayerLayer = manager.avPlayerLayer;
-        //AVPictureInPictureController *pipVC = [[AVPictureInPictureController alloc] initWithPlayerLayer:avPlayerLayer];
-        //self.pipVC = pipVC;
-        //[self prepareForPipAfterDelay:2.0];
+        [self prepareFallbackPlayerWithURL:manager.assetURL];
     }
-    self.pipRealStarting = YES;
 }
 
-- (QPPlayerController *)playerVC
+- (void)preparePictureInPictureWithLayer:(AVPlayerLayer *)layer
 {
-    if (self.presenter) {
-        QPPlayerPresenter *pt = (QPPlayerPresenter *)self.presenter;
-        return (QPPlayerController *)pt.viewController;
+    if (!layer) {
+        [self failToStart:@"视频尚未准备好，请稍后再试"];
+        return;
     }
-    return nil;
+    AVPictureInPictureController *controller = [[AVPictureInPictureController alloc] initWithPlayerLayer:layer];
+    if (!controller) {
+        [self failToStart:@"无法启动小窗播放"];
+        return;
+    }
+    self.pipVC = controller;
+    controller.delegate = self;
+    self.possibilityObserver = [[ZFKVOController alloc] initWithTarget:controller];
+    [self.possibilityObserver safelyAddObserver:self
+                                    forKeyPath:@"pictureInPicturePossible"
+                                       options:NSKeyValueObservingOptionNew
+                                       context:&QPPictureInPicturePossibleContext];
+    [self startPictureInPictureIfPossible];
 }
 
-- (void)prepareForPipAfterDelay:(NSTimeInterval)timeInterval
+- (void)startPictureInPictureIfPossible
 {
-    self.pipVC.delegate = self;
-    QP_After_Dispatch(timeInterval, ^{
-        self.pipRealStarting = NO;
-        [self.pipVC startPictureInPicture];
+    if (!self.startRequest || self.startSubmitted || !self.pipVC.isPictureInPicturePossible) {
+        return;
+    }
+    self.startSubmitted = YES;
+    [self.pipVC startPictureInPicture];
+}
+
+- (void)observeValueForKeyPath:(NSString *)keyPath
+                      ofObject:(id)object
+                        change:(NSDictionary<NSKeyValueChangeKey, id> *)change
+                       context:(void *)context
+{
+    if (context != &QPPictureInPicturePossibleContext) {
+        [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+        return;
+    }
+    @QPWeakify(self);
+    QP_Run_OnMainThread(^{
+        if (object == weak_self.pipVC) {
+            [weak_self startPictureInPictureIfPossible];
+        }
     });
 }
 
 - (void)stopPictureInPicture
 {
-    if (!QPPlayerPictureInPictureEnabled())
-        return;
-    if (!self.pipVC) { return; }
-    [self.pipVC stopPictureInPicture];
+    if (self.pipVC.isPictureInPictureActive || self.pipVC.isPictureInPictureSuspended) {
+        [self.pipVC stopPictureInPicture];
+    } else {
+        [self reset];
+    }
 }
 
-#pragma mark - ijkplayer & KSYMediaPlayer
-
-- (void)instantiateAVPlayer
+- (void)playerScreenDidCloseForPresenter:(QPPlayerPresenter *)presenter
 {
-    QPPlayerPresenter *pt = (QPPlayerPresenter *)self.presenter;
-    // 全屏不创建avplayer
-    if (pt.player.orientationObserver.isFullScreen) {
-        [QPHudUtils showErrorMessage:@"全屏不能小窗播放啦！"];
-        return;
+    if (self.presenter == presenter) {
+        self.presenter = nil;
+        if (self.startSubmitted || self.pipVC.isPictureInPictureActive || self.pipVC.isPictureInPictureSuspended) {
+            if (!self.fallbackPlayer) {
+                // The PiP controller still uses this inline AVPlayer.
+                return;
+            }
+            self.inlinePlayer = nil;
+        } else {
+            [self reset];
+        }
     }
-    // Player已经实例化了，直接返回
-    if (self.player) {
-        return;
-    }
-    UIView *containerView = pt.player.containerView;
-    UIView *superView = nil;
-    if ([QPAppDelegate respondsToSelector:@selector(window)]) {
-        superView = QPAppDelegate.window;
-    } else if (containerView.window != nil) {
-        superView = containerView.window;
-    }
-    
-    // 将ijkplayer的frame转换为window的坐标体系
-    CGRect playerFrame = [superView convertRect:containerView.frame toView:superView];
-    id<ZFPlayerMediaPlayback> manager = pt.player.currentPlayerManager;
-    if (manager.isPlaying) {
-        [manager pause];
-    }
-    
-    // 创建一个隐藏的AvPlayer
-    self.player = [EasyPlayer playerWithURL:manager.assetURL];
-    self.player.delegate = self;
-    [self.player showInView:superView withFrame:playerFrame];
-    [self.player hidePlayerFrame:YES];
-    
-    self.playerModel.seekToTime = manager.currentTime;
-    [self.playerVC showOverlayLayer];
+    [presenter.player stopCurrentPlayingView];
 }
-
-#pragma mark - Reset
 
 - (void)reset
 {
-    [self.playerVC hideOverlayLayer];
-    if (self.player) {
-        [self.player pause];
-        self.player = nil;
-    }
-    self.seekCount = 0;
-    self.pipRealStarting = NO;
+    BOOL resumeInline = self.startRequest && self.pausedInlineForHandoff && self.presenter;
+    self.startRequest = nil;
+    self.startSubmitted = NO;
+    self.pausedInlineForHandoff = NO;
+
+    [self.possibilityObserver safelyRemoveAllObservers];
+    self.possibilityObserver = nil;
+    self.pipVC.delegate = nil;
     [self.pipVC stopPictureInPicture];
     self.pipVC = nil;
+
+    self.fallbackPlayer.delegate = nil;
+    [self.fallbackPlayer.player.currentItem cancelPendingSeeks];
+    [self.fallbackPlayer pause];
+    [self.fallbackPlayer removePlayerFrame];
+    self.fallbackPlayer = nil;
+
+    QPPlayerController *playerVC = (QPPlayerController *)((QPPlayerPresenter *)self.presenter).viewController;
+    [playerVC hideOverlayLayer];
+    if (resumeInline) {
+        [self.inlinePlayer.currentPlayerManager play];
+    }
+    self.inlinePlayer = nil;
 }
 
-#pragma mark - Recover playback
-
-- (void)recoverPlayer
+- (void)failToStart:(NSString *)message
 {
-    if (!self.player) {
+    [self reset];
+    [QPHudUtils showErrorMessage:message];
+}
+
+#pragma mark - Fallback for IJKPlayer and other playback engines
+
+- (void)prepareFallbackPlayerWithURL:(NSURL *)url
+{
+    if (!QPActiveAudioSession(YES)) {
+        [self failToStart:@"音频会话启动失败，无法小窗播放"];
         return;
     }
-    // 恢复之前的播放时间
-    NSTimeInterval currentTime = CMTimeGetSeconds(self.player.player.currentTime);
-    self.playerModel.seekToTime = currentTime;
-    QPPlayerPresenter *pt = (QPPlayerPresenter *)self.presenter;
-    if (currentTime > 0 && pt) {
-        [pt seekToTime:currentTime completionHandler:^(BOOL finished) {
-            if (finished) {
-                [self _recorver];
-            }
-        }];
-    } else {
-        [self _recorver];
+
+    UIView *containerView = self.inlinePlayer.containerView;
+    self.fallbackPlayer = [[EasyPlayer alloc] initWithURL:url automaticallyPlays:NO];
+    self.fallbackPlayer.delegate = self;
+    self.fallbackPlayer.muted = YES;
+    [self.fallbackPlayer showInView:containerView withFrame:containerView.bounds];
+}
+
+- (void)pauseInlineForFallback
+{
+    id<ZFPlayerMediaPlayback> manager = self.inlinePlayer.currentPlayerManager;
+    if (manager.isPlaying) {
+        self.pausedInlineForHandoff = YES;
+        [manager pause];
     }
 }
 
-- (void)_recorver {
-    QP_Run_OnMainThread(^{
-        [self _handleControlStatus];
-        [self reset];
-    });
-}
-
-- (void)_handleControlStatus {
-    QPPlayerPresenter *pt = (QPPlayerPresenter *)self.presenter;
-    if (!pt) return;
-    if (self.player.isPlaying) {
-        [pt.player.currentPlayerManager play];
-    } else {
-        [pt.player.currentPlayerManager pause];
+- (void)playerReadyToPlay:(EasyPlayer *)player
+{
+    if (player != self.fallbackPlayer || !self.startRequest) {
+        return;
     }
-}
-
-- (void)_syncPlayTime {
-    NSTimeInterval currentTime = self.presenter ? ({
-        QPPlayerPresenter *pt = (QPPlayerPresenter *)self.presenter;
-        pt.player.currentTime;
-    }) : self.playerModel.seekToTime;
-    Float64 seekTo = currentTime;
-    if (seekTo > 0) {
+    id<ZFPlayerMediaPlayback> manager = self.inlinePlayer.currentPlayerManager;
+    NSTimeInterval time = manager.currentTime;
+    NSTimeInterval duration = CMTimeGetSeconds(player.player.currentItem.duration);
+    if (isfinite(duration) && time > 0 && time < duration) {
+        [self pauseInlineForFallback];
         @QPWeakify(self);
-        // 将播放器的播放时间与原始player的播放时间进行同步
-        [self.player seekToTime:seekTo completionHandler:^(BOOL finished) {
-            [weak_self _handleCallbckForSeekingToTime:finished];
+        [player seekToTime:time completionHandler:^(BOOL finished) {
+            QP_Run_OnMainThread(^{
+                if (player == weak_self.fallbackPlayer) {
+                    if (finished) {
+                        [weak_self startFallbackPlayer:player];
+                    } else {
+                        [weak_self failToStart:@"无法同步小窗播放进度"];
+                    }
+                }
+            });
         }];
+    } else {
+        [self startFallbackPlayer:player];
     }
 }
 
-- (void)_handleCallbckForSeekingToTime:(BOOL)finished {
-    if (finished) {
-        QP_Run_OnMainThread(^{
-            [self _setupPipController];
-        });
-    } else {
-        if (self.seekCount > 0) {
-            QP_After_Dispatch(0.5, ^{
-                [self _syncPlayTime];
-            });
-            self.seekCount--;
+- (void)startFallbackPlayer:(EasyPlayer *)player
+{
+    [player.player playImmediatelyAtRate:self.inlinePlayer.currentPlayerManager.rate];
+    [self preparePictureInPictureWithLayer:player.playerLayer];
+}
+
+- (void)player:(EasyPlayer *)player didFailWithError:(NSError *)error
+{
+    if (player == self.fallbackPlayer) {
+        QPLog(@"[PiP] fallback player error: %@", error);
+        if (self.startRequest) {
+            [self failToStart:@"此视频无法启动小窗播放"];
+        } else {
+            [self stopPictureInPicture];
         }
     }
-}
-
-- (void)_setupPipController {
-    AVPictureInPictureController *pipVC = [[AVPictureInPictureController alloc] initWithPlayerLayer:self.player.playerLayer];
-    self.pipVC = pipVC;
-    // 要有延迟，否则可能开启不成功
-    [self prepareForPipAfterDelay:2.0];
 }
 
 #pragma mark - AVPictureInPictureControllerDelegate
 
-- (void)pictureInPictureControllerWillStartPictureInPicture:(AVPictureInPictureController *)pictureInPictureController
+- (void)pictureInPictureControllerWillStartPictureInPicture:(AVPictureInPictureController *)controller
 {
-    QPLog("[I] The controller will start picture in picture.");
+    if (controller == self.pipVC && self.fallbackPlayer) {
+        [self pauseInlineForFallback];
+    }
 }
 
-- (void)pictureInPictureControllerDidStartPictureInPicture:(AVPictureInPictureController *)pictureInPictureController
+- (void)pictureInPictureControllerDidStartPictureInPicture:(AVPictureInPictureController *)controller
 {
-    QPLog("[I] The controller did start picture in picture.");
-}
+    if (controller != self.pipVC) {
+        return;
+    }
+    self.startRequest = nil;
+    self.startSubmitted = NO;
+    [self.possibilityObserver safelyRemoveAllObservers];
+    self.possibilityObserver = nil;
 
-- (void)pictureInPictureControllerWillStopPictureInPicture:(AVPictureInPictureController *)pictureInPictureController
-{
-    QPLog("[I] The controller will stop picture in picture.");
-    [self recoverPlayer];
-}
-
-- (void)pictureInPictureControllerDidStopPictureInPicture:(AVPictureInPictureController *)pictureInPictureController
-{
-    QPLog("[I] The controller did stop picture in picture.");
-}
-
-- (void)pictureInPictureController:(AVPictureInPictureController *)pictureInPictureController failedToStartPictureInPictureWithError:(NSError *)error
-{
-    QPLog("[E] error=%@.", error);
-    [QPHudUtils showErrorMessage:@"出错啦~，小窗播放失败"];
-    [self reset];
-}
-
-- (void)pictureInPictureController:(AVPictureInPictureController *)pictureInPictureController restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL))completionHandler
-{
-    QPLog("[I] restores user interface.");
-    // 点击右上角，将画中画恢复成原生播放。
-    if (!self.presenter) {
-        [self reset];
-        Float64 seconds = CMTimeGetSeconds(self.player.player.currentTime);
-        if (seconds > 0) {
-            self.playerModel.seekToTime = seconds;
+    if (self.fallbackPlayer) {
+        id<ZFPlayerMediaPlayback> manager = self.inlinePlayer.currentPlayerManager;
+        self.fallbackPlayer.muted = manager.isMuted;
+        if (manager && !self.pausedInlineForHandoff) {
+            [self.fallbackPlayer pause];
         }
-        QPPlaybackContext *context = QPPlaybackContext.alloc.init;
-        [context playVideoWithModel:self.playerModel];
-    } else {
-        [self recoverPlayer];
+        QPPlayerController *playerVC = (QPPlayerController *)((QPPlayerPresenter *)self.presenter).viewController;
+        [playerVC showOverlayLayer];
     }
-    
-    completionHandler(YES);
 }
 
-#pragma mark - EasyPlayerDelegate
-
-- (void)playerReadyToPlay:(EasyPlayer *)player {
-    //self.player.volume = 0;
-    //self.player.muted = YES;
-    // 再次判断原播放器是否正在播放，如果在播放就暂停播放。
-    QPPlayerPresenter *pt = (QPPlayerPresenter *)self.presenter;
-    id<ZFPlayerMediaPlayback> currPM = pt.player.currentPlayerManager;
-    if (currPM.isPlaying) {
-        [currPM pause];
-        self.playerModel.seekToTime = currPM.currentTime;
+- (void)pictureInPictureControllerDidStopPictureInPicture:(AVPictureInPictureController *)controller
+{
+    if (controller != self.pipVC) {
+        return;
     }
-    self.seekCount = 3;
-    [self _syncPlayTime];
-}
 
-- (void)player:(EasyPlayer *)player didFailWithError:(NSError *)error {
-    QPLog(@"[E] error=%@", error);
-    [QPHudUtils showErrorMessage:@"出错啦~，小窗播放失败"];
+    AVPlayer *fallback = self.fallbackPlayer.player;
+    QPPlayerPresenter *presenter = (QPPlayerPresenter *)self.presenter;
+    AVPlayer *player = controller.playerLayer.player;
+    NSTimeInterval time = fallback ? CMTimeGetSeconds(fallback.currentTime) : 0;
+    BOOL shouldPlay = player.timeControlStatus != AVPlayerTimeControlStatusPaused;
     [self reset];
+
+    id<ZFPlayerMediaPlayback> manager = presenter.player.currentPlayerManager;
+    if (fallback && manager) {
+        if (isfinite(time) && time > 0 && time < manager.totalTime) {
+            @QPWeakify(self);
+            [presenter seekToTime:time completionHandler:^(BOOL finished) {
+                QP_Run_OnMainThread(^{
+                    if (shouldPlay && manager.isPreparedToPlay && ![weak_self isPictureInPictureValid]) {
+                        [manager play];
+                    }
+                });
+            }];
+        } else if (shouldPlay) {
+            [manager play];
+        }
+    } else if (manager.playState == ZFPlayerPlayStatePlaying && !shouldPlay) {
+        [manager pause];
+    } else if (manager.playState == ZFPlayerPlayStatePaused && shouldPlay) {
+        [manager play];
+    }
 }
 
-- (void)player:(EasyPlayer *)player currentSeconds:(float)currentSeconds totalSeconds:(float)totalSeconds {
-    QPLog(@"[I] [Progress] currentSeconds=%.2f, totalSeconds=%.2f", currentSeconds, totalSeconds);
+- (void)pictureInPictureController:(AVPictureInPictureController *)controller failedToStartPictureInPictureWithError:(NSError *)error
+{
+    if (controller == self.pipVC) {
+        QPLog(@"[PiP] start error: %@", error);
+        [self failToStart:@"无法启动小窗播放，请重试"];
+    }
 }
 
-- (void)player:(EasyPlayer *)player loadedBuffer:(float)buffer duration:(float)duration {
-    QPLog(@"[I] [Load] current=%@, total=%@", [player formatMediaTime:buffer], [player formatMediaTime:duration]);
+- (void)pictureInPictureController:(AVPictureInPictureController *)controller
+ restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL))completionHandler
+{
+    if (controller != self.pipVC) {
+        completionHandler(NO);
+        return;
+    }
+    if (self.presenter) {
+        completionHandler(YES);
+        return;
+    }
+    UINavigationController *navigationController = self.tf_currentNavigationController;
+    if (!navigationController) {
+        completionHandler(NO);
+        return;
+    }
+
+    AVPlayerItem *item = controller.playerLayer.player.currentItem;
+    NSTimeInterval time = item ? CMTimeGetSeconds(item.currentTime) : 0;
+    NSTimeInterval duration = item ? CMTimeGetSeconds(item.duration) : 0;
+    self.playerModel.seekToTime = isfinite(duration) && time > 0 && time < duration ? time : 0;
+    QPPlayerModel *model = self.playerModel;
+    [self reset];
+    QPPlaybackContext *context = [[QPPlaybackContext alloc] init];
+    UIViewController *previousController = navigationController.topViewController;
+    [context playVideoWithModel:model];
+    completionHandler(navigationController.topViewController != previousController);
 }
 
 @end

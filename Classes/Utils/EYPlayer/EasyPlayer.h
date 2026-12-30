@@ -48,6 +48,7 @@
 
 /// Intializes an object.
 - (instancetype)initWithURL:(NSURL *)aURL;
+- (instancetype)initWithURL:(NSURL *)aURL automaticallyPlays:(BOOL)automaticallyPlays;
 
 - (void)play;
 - (void)pause;
@@ -62,6 +63,8 @@
 
 /// Hides player frame.
 - (void)hidePlayerFrame:(BOOL)hidden;
+
+- (void)removePlayerFrame;
 
 /// Formats media time.
 - (NSString *)formatMediaTime:(float)seconds;

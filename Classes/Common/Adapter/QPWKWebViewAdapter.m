@@ -7,10 +7,13 @@
 
 #import "QPWKWebViewAdapter.h"
 
+static const NSInteger QPWebLoadStopErrorCode = 2000;
+
 @interface QPWKWebViewAdapter ()
 @property (nonatomic, strong) DYFProgressView *progressView;
 @property (nonatomic, assign, readonly) BOOL mIsAddedToNavBar;
 @property (nonatomic, copy) ObserveUrlLinkBlock linkBlock;
+@property (nonatomic, strong) WKNavigation *activeNavigation;
 @end
 
 @implementation QPWKWebViewAdapter
@@ -173,6 +176,8 @@
     if (!_webView) {
         [self setupWebView:webView];
     }
+    self.activeNavigation = navigation;
+    self.cancelPerformingSelector(self, @selector(resetProgressView), nil);
     NSURL *url = webView.URL;
     QPLog(@"url=%@", url);
     _requestURL = url.copy;
@@ -210,6 +215,9 @@
 //[self evaluateJavaScript:webView];
 - (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation
 {
+    if (self.activeNavigation == navigation) {
+        self.activeNavigation = nil;
+    }
     NSURL *url = webView.URL;
     QPLog("url=%@", url);
     _requestURL = url.copy;
@@ -223,27 +231,34 @@
 
 - (void)webView:(WKWebView *)webView didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error
 {
-    NSURL *url = webView.URL;
-    QPLog("url=%@", url);
-    [self hideProgressView];
-    if (QPRespondsToSelector(self.delegate, @selector(adapter:didFailProvisionalNavigation:withError:))) {
-        [self.delegate adapter:self didFailProvisionalNavigation:navigation withError:error];
-        return;
-    }
-    if (error.code == NSURLErrorCancelled || error.code == NSURLErrorUnsupportedURL) {
-        return;
-    }
-    NSString *errMsg = [NSString stringWithFormat:@"加载出错了(%zi)", error.code];
-    QPLog("errMsg=%@, desc=%@", errMsg, error.localizedDescription);
-    [QPHudUtils showErrorMessage:errMsg];
+    [self handleNavigationFailure:navigation webView:webView error:error provisional:YES];
 }
 
 - (void)webView:(WKWebView *)webView didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error
 {
-    NSURL *url = webView.URL;
-    QPLog("url=%@", url);
-    [self hideProgressView];
-    if (QPRespondsToSelector(self.delegate, @selector(adapter:didFailNavigation:withError:))) {
+    [self handleNavigationFailure:navigation webView:webView error:error provisional:NO];
+}
+
+- (void)handleNavigationFailure:(WKNavigation *)navigation webView:(WKWebView *)webView error:(NSError *)error provisional:(BOOL)provisional
+{
+    QPLog("url=%@, domain=%@, code=%zi, desc=%@", webView.URL, error.domain, error.code, error.localizedDescription);
+    if (self.activeNavigation && self.activeNavigation != navigation) {
+        return;
+    }
+    self.activeNavigation = nil;
+
+    if (error.code == QPWebLoadStopErrorCode) {
+        [webView stopLoading];
+        [self hideProgressViewImmediately];
+    } else {
+        [self hideProgressView];
+    }
+
+    if (provisional && QPRespondsToSelector(self.delegate, @selector(adapter:didFailProvisionalNavigation:withError:))) {
+        [self.delegate adapter:self didFailProvisionalNavigation:navigation withError:error];
+        return;
+    }
+    if (!provisional && QPRespondsToSelector(self.delegate, @selector(adapter:didFailNavigation:withError:))) {
         [self.delegate adapter:self didFailNavigation:navigation withError:error];
         return;
     }
@@ -251,7 +266,6 @@
         return;
     }
     NSString *errMsg = [NSString stringWithFormat:@"加载出错了(%zi)", error.code];
-    QPLog("errMsg=%@, desc=%@", errMsg, error.localizedDescription);
     [QPHudUtils showErrorMessage:errMsg];
 }
 

@@ -186,6 +186,9 @@
         navi.navigationBar.standardAppearance = appearance;
         navi.navigationBar.scrollEdgeAppearance = appearance;
     }
+    for (UIBarButtonItem *item in self.navigationItem.rightBarButtonItems) {
+        [self applyRightNavigationButtonAppearance:item];
+    }
 }
 
 - (void)enableInteractivePopGesture:(BOOL)enabled
@@ -271,6 +274,7 @@
 {
     NSMutableArray *items = self.navigationItem.rightBarButtonItems.mutableCopy;
     UIBarButtonItem *item = [[UIBarButtonItem alloc] initWithCustomView:button];
+    [self applyRightNavigationButtonAppearance:item];
     if (items == nil) {
         UIBarButtonItem *spaceItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFixedSpace target:nil action:nil];
         spaceItem.width = 10;
@@ -279,6 +283,30 @@
         [items addObject:item];
     }
     self.navigationItem.rightBarButtonItems = items;
+}
+
+- (void)applyRightNavigationButtonAppearance:(UIBarButtonItem *)item
+{
+    if (![item.customView isKindOfClass:UIButton.class]) {
+        return;
+    }
+    UIButton *button = (UIButton *)item.customView;
+    if ([button titleForState:UIControlStateNormal].length == 0) {
+        return;
+    }
+
+    UIColor *titleColor = UIColor.whiteColor;
+    if (@available(iOS 27.0, *)) {
+        titleColor = UIColor.labelColor;
+    }
+    if (@available(iOS 26.0, *)) {
+        item.tintColor = titleColor;
+    } else {
+        button.width = MAX(button.width, ceil(button.intrinsicContentSize.width));
+    }
+    [button setTitleColor:titleColor forState:UIControlStateNormal];
+    [button setTitleColor:titleColor forState:UIControlStateHighlighted];
+    [button setTitleShadowColor:nil forState:UIControlStateNormal];
 }
 
 - (void)setNavigationBarTitle:(NSString *)title
